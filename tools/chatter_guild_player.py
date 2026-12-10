@@ -181,6 +181,18 @@ def _session_speaker_names(db, session_id, text: str) -> List[str]:
     return [name for name in names if name_mentioned(name, text)]
 
 
+def _normal_reply_history(player_message, recent):
+    """Keep player context; include bot dialogue only for a quoted callback."""
+    folded = player_message.casefold()
+    return [
+        row for row in recent
+        if not row.get('is_bot') or (
+            row.get('message')
+            and '"' + row['message'].casefold() + '"' in folded
+        )
+    ]
+
+
 def _format_session_context(
     summary: str,
     recent: List[Dict],
@@ -1341,9 +1353,14 @@ def process_guild_player_message_event(
         'LLMChatter.GuildChatter.'
         'SessionMemory.Enable',
     )
+    mode = get_chatter_mode(config)
+    prompt_summary, prompt_recent = summary, recent
+    if not is_roleplay(mode):
+        prompt_summary = ""
+        prompt_recent = _normal_reply_history(player_message, recent)
     session_context = (
         _format_session_context(
-            summary, recent, get_chatter_mode(config)
+            prompt_summary, prompt_recent, mode
         )
         if memory_enabled
         else ""
@@ -1421,7 +1438,8 @@ def process_guild_player_message_event(
     responders = prepare_guild_speakers(db, client, config, responders)
 
     callback_requested = (
-        not brief_casual
+        is_roleplay(mode)
+        and not brief_casual
         and memory_enabled
         and bool(summary or len(recent) > 2)
         and random.randint(1, 100)

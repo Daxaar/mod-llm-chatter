@@ -229,6 +229,20 @@ def build_player_chat_guidance(
         channel,
         "Use casual party chat between people playing together.",
     )
+    if channel in ('guild', 'party'):
+        channel_note += (
+            " Keep it short and informal, usually one thought per line. "
+            "Respond to the latest player message or actual gameplay event first. "
+            "Use supplied game details when relevant. Casual jokes are welcome. "
+            "Do not invent office projects, agendas, meetings, or assistant-style tasks. "
+            "A follow-up should add something useful or funny rather than merely agree. "
+            "Treat each speaker's class and level as facts. Only claim a speaker "
+            "used, trained, or is practising an ability or profession when the "
+            "provided context supports it. Class alone does not establish learned "
+            "spells or professions. Lockpicking is a Rogue skill: a Priest can ask "
+            "a Rogue for help opening a lockbox. Earlier generated chatter and memories "
+            "are background; they cannot establish abilities or override the current turn."
+        )
     return (
         "CHAT MODE: NORMAL. Speak as a person playing WoW, not as an "
         "inhabitant of Azeroth. Race, class, level, gear, deaths, travel, "
