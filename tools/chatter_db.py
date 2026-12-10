@@ -1,6 +1,7 @@
 """DB/query helpers extracted from chatter_shared (N15/N16)."""
 
 import logging
+import re
 import threading
 import time
 from typing import Dict, List, Optional, Tuple
@@ -25,6 +26,15 @@ from spell_names import SPELL_DESCRIPTIONS, SPELL_NAMES
 from talent_data import TALENT_SPELLS, TALENT_TABS
 
 logger = logging.getLogger(__name__)
+
+_OFFICE_CHAT = re.compile(
+    r"\b(?:project (?:proposal|agenda|timeline|planning|deliverables?)|"
+    r"(?:details|status) of (?:the|our|this) project|"
+    r"(?:prepare|set|finali[sz]e) (?:the|an) agenda|"
+    r"(?:agenda|minutes) (?:for|from) (?:the|our|a|last) meeting|"
+    r"minutes from the last meeting|stakeholder alignment|team meeting|schedule (?:a|the|our) meeting|discuss (?:the|our|this) project)\b",
+    re.IGNORECASE,
+)
 
 # =====================================================================
 # Lightweight TTL caches (module-level, thread-safe via _cache_lock)
@@ -865,6 +875,11 @@ def insert_chat_message(
             # so an untagged new channel is not silenced by
             # GroupChatter.Enable.
             owner_subsystem = 'other'
+
+    # Reject local unwanted output before reserving a party-delivery slot.
+    if _OFFICE_CHAT.search(message or ''):
+        logger.info("Skipping office-style chatter from %s (%s)", bot_name, channel)
+        return None
 
     final_delay = delay_seconds
     deliver_epoch = None
