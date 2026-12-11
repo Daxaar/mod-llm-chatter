@@ -4160,6 +4160,18 @@ Guild chatter is an optional ambient channel. It is enabled by default,
 can be disabled with the master toggle, and follows the configured
 playerbot chatter mode.
 
+### Optional player simulation
+
+Set `LLMChatter.GuildChatter.AmbientMode = player_simulation` on the
+Python bridge to try Tavern Talk. Omitted or unrecognised values use
+`legacy`. The option changes only existing idle Guild opportunities.
+It leaves direct player replies and other Guild events on their normal paths.
+It reuses the normal-mode player personalities and sampled, delivered Guild
+history. Topic suggestions rotate per guild for the life of the bridge.
+Each opportunity asks for zero to three short lines in one generation,
+within the configured Guild token budget. Invalid output is skipped.
+The setting takes effect when the bridge reloads its configuration.
+
 ### Trigger and participant ownership
 
 `CheckGuildIdleChatter()` in `LLMChatterWorld.cpp` scans guilds that

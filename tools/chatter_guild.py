@@ -13,9 +13,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+import chatter_tavern_talk as tavern_talk
 from chatter_db import insert_chat_message
 from chatter_identity import prepare_guild_speakers
 from chatter_llm import call_llm
+from chatter_structured import conversation_contract
 from chatter_shared import (
     append_conversation_json_instruction,
     append_json_instruction,
@@ -1902,33 +1904,7 @@ def _generate_guild_conversation(
             reference_plans,
         )
     )
-    guid_by_name = {
-        participant['name']: participant['guid']
-        for participant in participants
-    }
-    cumulative_delay = 2.0
-    previous_length = 0
-    queued_ids = []
-    for sequence, message in enumerate(messages):
-        text = message['message']
-        if sequence:
-            cumulative_delay += calculate_dynamic_delay(
-                len(text),
-                config,
-                prev_message_length=previous_length,
-            )
-        queued_ids.append(insert_chat_message(
-            db,
-            bot_guid=guid_by_name[message['name']],
-            bot_name=message['name'],
-            message=text,
-            channel='guild',
-            delay_seconds=cumulative_delay,
-            event_id=event_id,
-            sequence=sequence,
-            owner_subsystem='guild',
-        ))
-        previous_length = len(text)
+    queued_ids = _queue_guild_exchange(db, event_id, participants, messages, config)
     # Adopted into the guild thread only once every line was
     # sent, and only if nothing the model wrote was dropped
     # (a repaired response carries no usable report anyway).
@@ -1962,6 +1938,84 @@ def _generate_guild_conversation(
         topic,
     )
     return True
+
+
+def _queue_guild_exchange(db, event_id, participants, messages, config):
+    guid_by_name = {
+        participant['name']: participant['guid']
+        for participant in participants
+    }
+    cumulative_delay = 2.0
+    previous_length = 0
+    queued_ids = []
+    for sequence, message in enumerate(messages):
+        text = message['message']
+        if sequence:
+            cumulative_delay += calculate_dynamic_delay(
+                len(text),
+                config,
+                prev_message_length=previous_length,
+            )
+        queued_ids.append(insert_chat_message(
+            db,
+            bot_guid=guid_by_name[message['name']],
+            bot_name=message['name'],
+            message=text,
+            channel='guild',
+            delay_seconds=cumulative_delay,
+            event_id=event_id,
+            sequence=sequence,
+            owner_subsystem='guild',
+        ))
+        previous_length = len(text)
+    return queued_ids
+
+
+def _process_tavern_talk(db, client, config, event_id, extra, participants):
+    guild_id = _safe_int(extra.get('guild_id'))
+    max_tokens = _safe_int(
+        config.get('LLMChatter.GuildChatter.MaxTokens', 200), 200
+    )
+    if guild_id <= 0 or max_tokens <= 0:
+        _mark_event(db, event_id, 'skipped')
+        return False
+
+    history, _ = _select_guild_history_context(db, config, guild_id)
+    topic = tavern_talk.select_topic(guild_id)
+    names = [participant['name'] for participant in participants]
+    identity_lines = [
+        line
+        for participant in participants
+        for line in _participant_identity_lines(participant, 'normal')
+    ]
+    configured_lines = _safe_int(
+        config.get('LLMChatter.GuildChatter.MaxConversationLines', 4), 4
+    )
+    max_lines = 1 if len(participants) == 1 else max(
+        1, min(tavern_talk.MAX_MESSAGES, configured_lines)
+    )
+    prompt = tavern_talk.build_prompt(identity_lines, history, topic, max_lines)
+    response = call_llm(
+        client, prompt, config, max_tokens_override=max_tokens,
+        context='tavern-talk', label='guild_idle_chatter',
+        metadata={
+            'guild_id': guild_id,
+            'guild_mode': tavern_talk.PLAYER_SIMULATION,
+            'guild_topic': topic,
+        },
+        response_contract=conversation_contract(names, max_lines, message_only=True),
+    )
+    parsed = tavern_talk.parse_lines(response, names, max_lines)
+    messages = _clean_guild_conversation(parsed or [])
+    if messages:
+        _queue_guild_exchange(db, event_id, participants, messages, config)
+    _mark_event(db, event_id, 'completed' if messages else 'skipped')
+    logger.info(
+        "guild_idle_chatter mode=player_simulation guild=%d topic=%s "
+        "valid_response=%s queued=%d",
+        guild_id, topic, parsed is not None, len(messages),
+    )
+    return bool(messages)
 
 
 def process_guild_idle_chatter_event(
@@ -1998,6 +2052,11 @@ def process_guild_idle_chatter_event(
         loaded = dict(participant)
         loaded['speaker'] = speaker
         loaded_participants.append(loaded)
+
+    if tavern_talk.enabled(config):
+        return _process_tavern_talk(
+            db, client, config, event_id, extra, loaded_participants
+        )
 
     requested_conversation = (mode == 'conversation')
     if len(loaded_participants) < 2:

@@ -500,6 +500,13 @@ Guild-specific selection and context in their owning layers:
 9. `LLMChatterDelivery.cpp` broadcasts each row through the existing
    Guild delivery branch.
 
+With bridge-only `GuildChatter.AmbientMode = player_simulation`,
+`chatter_tavern_talk.py` owns idle topic rotation, prompt policy and
+the bounded response format. It reuses the loaded speakers, delivered Guild
+history sampling, provider contract, and Guild delivery path. Silence and
+invalid output end the idle opportunity without a repair or statement fallback.
+The topic history is bridge-local and needs no schema changes.
+
 Player-driven Guild exchanges use a separate, session-owned path:
 
 1. `LLMChatterGuild.cpp` owns Guild player chat capture and login/logout

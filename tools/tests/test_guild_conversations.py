@@ -500,7 +500,7 @@ def test_reference_fallback_guarantees_requested_names():
     assert results[0]['fallback'] is True
 
 
-def _run_valid_conversation(names) -> None:
+def _run_valid_conversation(names, config=None) -> None:
     db = _DB()
     inserted = []
     llm_calls = []
@@ -553,7 +553,7 @@ def _run_valid_conversation(names) -> None:
     ):
         result = (
             chatter_guild.process_guild_idle_chatter_event(
-                db, None, _config(), _event(names)
+                db, None, config or _config(), _event(names)
             )
         )
 
@@ -791,6 +791,97 @@ def test_failed_repair_falls_back_to_statement():
     assert db.statuses[-1] == ('completed', 77)
 
 
+def test_unknown_tavern_mode_uses_legacy_conversation():
+    config = _config() | {'LLMChatter.GuildChatter.AmbientMode': 'unknown'}
+    _run_valid_conversation(['Aliss', 'Rytsen'], config)
+
+
+def _run_tavern_talk(response, names=('Aliss', 'Rytsen')):
+    db = _DB()
+    config = _config() | {'LLMChatter.GuildChatter.AmbientMode': 'player_simulation'}
+    with (
+        patch.object(chatter_guild, '_query_speaker', side_effect=lambda db, guid: _speaker(guid)),
+        patch.object(chatter_guild, '_select_guild_history_context',
+                     return_value=('  Calia (player): Long day at work.', {})),
+        patch.object(chatter_guild, 'call_llm', return_value=response) as request,
+        patch.object(chatter_guild, 'insert_chat_message', return_value=1) as insert,
+        patch.object(chatter_guild, 'prepare_guild_speakers') as legacy_personas,
+        patch.object(chatter_guild, '_process_guild_statement_event') as fallback,
+    ):
+        result = chatter_guild.process_guild_idle_chatter_event(
+            db, None, config, _event(names)
+        )
+    request.assert_called_once()
+    legacy_personas.assert_not_called()
+    fallback.assert_not_called()
+    assert request.call_args.kwargs['max_tokens_override'] == 200
+    assert request.call_args.kwargs['response_contract'].message_only
+    assert 'Long day at work.' in request.call_args.args[1]
+    return result, db, insert
+
+
+def test_tavern_talk_can_queue_one_line_for_one_of_several_speakers():
+    response = json.dumps({'messages': [
+        {'speaker': 'Rytsen', 'message': 'I logged in to avoid the washing up.'},
+    ]})
+    result, db, insert = _run_tavern_talk('```json\n' + response + '\n```')
+    assert result is True
+    assert db.statuses == [('completed', 77)]
+    insert.assert_called_once()
+    assert insert.call_args.kwargs['bot_guid'] == 101
+    assert insert.call_args.kwargs['channel'] == 'guild'
+    assert insert.call_args.kwargs['owner_subsystem'] == 'guild'
+
+
+def test_tavern_talk_skips_silence_and_invalid_lines_without_fallback():
+    for response in ('{"messages":[]}', 'not JSON', json.dumps([
+        {'speaker': 'Calia', 'message': 'This human should not be impersonated.'},
+    ]), json.dumps([
+        {'speaker': 'Aliss', 'message': '/g an unsafe command-shaped line'},
+    ])):
+        result, db, insert = _run_tavern_talk(response)
+        assert result is False
+        assert db.statuses == [('skipped', 77)]
+        insert.assert_not_called()
+
+
+def test_tavern_talk_caps_a_single_speaker_at_one_line():
+    response = json.dumps([
+        {'speaker': 'Aliss', 'message': 'Evening.'},
+        {'speaker': 'Aliss', 'message': 'Bit quiet tonight.'},
+    ])
+    result, db, insert = _run_tavern_talk(response, ('Aliss',))
+    assert result is False
+    assert db.statuses == [('skipped', 77)]
+    insert.assert_not_called()
+
+
+def test_tavern_talk_reuses_existing_pacing_for_a_native_response():
+    response = json.dumps([
+        {'speaker': 'Aliss', 'message': 'Evening.'},
+        {'speaker': 'Rytsen', 'message': 'Made it just in time to sit down.'},
+    ])
+    with patch.object(chatter_guild, 'calculate_dynamic_delay', return_value=4.5) as delay:
+        result, db, insert = _run_tavern_talk(response)
+    assert result is True
+    assert db.statuses == [('completed', 77)]
+    assert [call.kwargs['delay_seconds'] for call in insert.call_args_list] == [2.0, 6.5]
+    assert [call.kwargs['sequence'] for call in insert.call_args_list] == [0, 1]
+    assert delay.call_args.kwargs['prev_message_length'] == len('Evening.')
+
+
+def test_tavern_topics_rotate_independently_per_guild():
+    tavern = chatter_guild.tavern_talk
+    with (
+        patch.object(tavern, '_recent_topics', tavern.OrderedDict()),
+        patch.object(tavern.random, 'choice', side_effect=lambda choices: choices[0]),
+    ):
+        first = tavern.select_topic(1)
+        assert tavern.select_topic(2) == first
+        assert len({first, *(tavern.select_topic(1) for _ in range(3))}) == 4
+        assert tavern.select_topic(1) == first
+
+
 def main() -> int:
     # These checks cover guild statement/conversation mechanics with
     # the random-topic behaviour; guild conversation threads are
@@ -813,6 +904,12 @@ def main() -> int:
         test_invalid_conversation_repairs_once,
         lambda: test_invalid_conversation_repairs_once(structured=True),
         test_failed_repair_falls_back_to_statement,
+        test_unknown_tavern_mode_uses_legacy_conversation,
+        test_tavern_talk_can_queue_one_line_for_one_of_several_speakers,
+        test_tavern_talk_skips_silence_and_invalid_lines_without_fallback,
+        test_tavern_talk_caps_a_single_speaker_at_one_line,
+        test_tavern_talk_reuses_existing_pacing_for_a_native_response,
+        test_tavern_topics_rotate_independently_per_guild,
     ]
     for test in tests:
         test()

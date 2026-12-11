@@ -2864,6 +2864,15 @@ LLMChatter.GuildChatter.ScanInterval = 30
 LLMChatter.GuildChatter.ConversationChance = 50
 
 #
+#   LLMChatter.GuildChatter.AmbientMode
+#       Python bridge only. legacy retains the normal idle Guild prompts.
+#       player_simulation uses fictional people playing WoW. It can choose
+#       silence, and sends at most three lines per existing idle opportunity.
+#       The setting does not apply to player-directed replies.
+#
+LLMChatter.GuildChatter.AmbientMode = legacy
+
+#
 #   LLMChatter.GuildChatter.MaxParticipants
 #       Maximum Guild conversation speakers. Supported
 #       range is 2-3; values outside it are clamped.
