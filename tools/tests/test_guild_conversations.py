@@ -882,6 +882,44 @@ def test_tavern_topics_rotate_independently_per_guild():
         assert tavern.select_topic(1) == first
 
 
+def test_tavern_callback_uses_an_older_delivered_ambient_line_from_this_guild():
+    tavern = chatter_guild.tavern_talk
+    db = _DB()
+    db.history_session_id = 41
+    db.history_rows = [
+        {'id': 1, 'speaker_name': 'Aliss', 'is_bot': 1, 'source_kind': 'ambient',
+         'message': 'I finally got round to levelling fishing.'},
+        {'id': 2, 'speaker_name': 'Calia', 'is_bot': 0, 'source_kind': 'player',
+         'message': 'A real player message must not be chosen as a callback.'},
+        {'id': 3, 'speaker_name': 'OtherBot', 'is_bot': 1, 'source_kind': 'ambient',
+         'message': 'An earlier line from an unselected speaker.'},
+        *[
+            {'id': entry, 'speaker_name': 'Aliss', 'is_bot': 1,
+             'source_kind': 'ambient', 'message': f'Current subject {entry}.'}
+            for entry in range(4, 7)
+        ],
+    ]
+    with (
+        patch.object(tavern, '_recent_callbacks', tavern.OrderedDict()),
+        patch.object(chatter_guild.random, 'randint', return_value=1),
+        patch.object(tavern.time, 'monotonic', return_value=1000) as clock,
+    ):
+        history, metadata = chatter_guild._select_guild_history_context(
+            db, _config(), 9, callback_speakers=['Aliss', 'Rytsen']
+        )
+        callback = metadata['tavern_callback']
+        assert callback == 'Aliss: I finally got round to levelling fishing.'
+        prompt = tavern.build_prompt(
+            ['Aliss', 'Rytsen'], history, 'daily_life', 3, callback=callback
+        )
+        assert prompt.count(callback) == 1
+        assert 'Current subject 6.' in prompt
+        assert tavern.select_callback(9, db.history_rows, ['Aliss']) == ''
+        assert tavern.select_callback(10, db.history_rows, ['Aliss']) == callback
+        clock.return_value += tavern._CALLBACK_PAUSE_SECONDS
+        assert tavern.select_callback(9, db.history_rows, ['Aliss']) == ''
+
+
 def main() -> int:
     # These checks cover guild statement/conversation mechanics with
     # the random-topic behaviour; guild conversation threads are
@@ -910,6 +948,7 @@ def main() -> int:
         test_tavern_talk_caps_a_single_speaker_at_one_line,
         test_tavern_talk_reuses_existing_pacing_for_a_native_response,
         test_tavern_topics_rotate_independently_per_guild,
+        test_tavern_callback_uses_an_older_delivered_ambient_line_from_this_guild,
     ]
     for test in tests:
         test()

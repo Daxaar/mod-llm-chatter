@@ -1012,6 +1012,8 @@ def _select_guild_history_context(
     db,
     config: Dict,
     guild_id: int,
+    *,
+    callback_speakers=(),
 ) -> tuple:
     """Roll once and optionally load recent Guild history."""
     chance = _bounded_percent(
@@ -1105,6 +1107,10 @@ def _select_guild_history_context(
             source_counts['ambient']
         ),
     })
+    if callback_speakers:
+        metadata['tavern_callback'] = tavern_talk.select_callback(
+            guild_id, rows, callback_speakers
+        )
     return context, metadata
 
 
@@ -1980,9 +1986,12 @@ def _process_tavern_talk(db, client, config, event_id, extra, participants):
         _mark_event(db, event_id, 'skipped')
         return False
 
-    history, _ = _select_guild_history_context(db, config, guild_id)
-    topic = tavern_talk.select_topic(guild_id)
     names = [participant['name'] for participant in participants]
+    history, history_metadata = _select_guild_history_context(
+        db, config, guild_id, callback_speakers=names
+    )
+    callback = history_metadata.get('tavern_callback', '')
+    topic = tavern_talk.select_topic(guild_id)
     identity_lines = [
         line
         for participant in participants
@@ -1994,7 +2003,9 @@ def _process_tavern_talk(db, client, config, event_id, extra, participants):
     max_lines = 1 if len(participants) == 1 else max(
         1, min(tavern_talk.MAX_MESSAGES, configured_lines)
     )
-    prompt = tavern_talk.build_prompt(identity_lines, history, topic, max_lines)
+    prompt = tavern_talk.build_prompt(
+        identity_lines, history, topic, max_lines, callback=callback
+    )
     response = call_llm(
         client, prompt, config, max_tokens_override=max_tokens,
         context='tavern-talk', label='guild_idle_chatter',
@@ -2002,6 +2013,7 @@ def _process_tavern_talk(db, client, config, event_id, extra, participants):
             'guild_id': guild_id,
             'guild_mode': tavern_talk.PLAYER_SIMULATION,
             'guild_topic': topic,
+            'guild_callback_offered': bool(callback),
         },
         response_contract=conversation_contract(names, max_lines, message_only=True),
     )
@@ -2012,8 +2024,8 @@ def _process_tavern_talk(db, client, config, event_id, extra, participants):
     _mark_event(db, event_id, 'completed' if messages else 'skipped')
     logger.info(
         "guild_idle_chatter mode=player_simulation guild=%d topic=%s "
-        "valid_response=%s queued=%d",
-        guild_id, topic, parsed is not None, len(messages),
+        "callback_offered=%s valid_response=%s queued=%d",
+        guild_id, topic, bool(callback), parsed is not None, len(messages),
     )
     return bool(messages)
 

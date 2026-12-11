@@ -4168,6 +4168,12 @@ Python bridge to try Tavern Talk. Omitted or unrecognised values use
 It leaves direct player replies and other Guild events on their normal paths.
 It reuses the normal-mode player personalities and sampled, delivered Guild
 history. Topic suggestions rotate per guild for the life of the bridge.
+When the existing Guild history sample has older delivered ambient bot
+lines, the bridge can offer one optional callback from a selected speaker.
+It excludes the three newest lines, avoids reusing recently offered lines
+and offers at most one callback per guild per 15 minutes. The source is an
+active real player's Guild transcript. No additional transcript is saved
+across player logins.
 Each opportunity asks for zero to three short lines in one generation,
 within the configured Guild token budget. Invalid output is skipped.
 The setting takes effect when the bridge reloads its configuration.

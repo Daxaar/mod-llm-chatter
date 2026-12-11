@@ -505,7 +505,9 @@ With bridge-only `GuildChatter.AmbientMode = player_simulation`,
 the bounded response format. It reuses the loaded speakers, delivered Guild
 history sampling, provider contract, and Guild delivery path. Silence and
 invalid output end the idle opportunity without a repair or statement fallback.
-The topic history is bridge-local and needs no schema changes.
+It may offer one earlier, delivered ambient line from the existing history
+sample as an optional callback. Topic rotation and callback deduplication
+and cooldown are bridge-local and require no schema changes.
 
 Player-driven Guild exchanges use a separate, session-owned path:
 
