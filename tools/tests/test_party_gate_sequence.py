@@ -315,6 +315,50 @@ def test_multi_line_filler_producers_reserve_once():
         assert 'reserved_slot=slot' in src, path
 
 
+def test_party_tavern_talk_keeps_existing_filler_delivery():
+    import test_guild_conversations  # Loads offline provider stubs.
+    import chatter_group as group
+
+    roster = {'members': [
+        {'guid': 1, 'name': 'Dax', 'tracked': False},
+        {'guid': 2, 'name': 'Pal', 'tracked': True, 'level': 24, 'class_id': 1},
+    ]}
+    rows = [
+        {'bot_guid': 3, 'health': 100},  # Departed or unconfirmed.
+        {'bot_guid': 2, 'health': 100},
+    ]
+    with (
+        patch.object(group, 'get_group_roster', return_value=roster),
+        patch.object(group, 'call_llm', return_value=(
+            '{"messages":[{"speaker":"Pal","message":"That was a fair walk."}]}'
+        )) as call,
+        patch.object(group, 'should_defer_party_generation', return_value=False),
+        patch.object(group, 'reserve_party_sequence', return_value=[object()]) as reserve,
+        patch.object(group, 'insert_chat_message', return_value=42) as insert,
+        patch.object(group, '_last_idle_chatter', {}),
+    ):
+        assert group._idle_tavern_party(None, None, {}, 10, rows, True, 12, 100)
+        assert group._last_idle_chatter[10] == 100
+        assert 'just grouped up' in call.call_args.args[1]
+        assert call.call_args.kwargs['response_contract'].speaker_names == ('Pal',)
+        assert reserve.call_args.kwargs['policy'] == 'filler'
+        assert insert.call_args.kwargs['channel'] == 'party'
+        assert insert.call_args.kwargs['group_id'] == 10
+
+        insert.reset_mock()
+        call.return_value = '{"messages":[]}'
+        assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 12, 140)
+        assert group._last_idle_chatter[10] == 140
+        insert.assert_not_called()
+
+        call.return_value = '{"messages":[{"speaker":"Pal","message":"Evening."}]}'
+        with patch.object(group, 'get_group_roster', side_effect=[
+            roster, {'members': [roster['members'][0]]},
+        ]):
+            assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 12, 180)
+        insert.assert_not_called()
+
+
 def main():
     tests = [
         test_filler_sequences_are_ordered_and_bounded,
@@ -330,6 +374,7 @@ def main():
         test_insert_uses_the_reserved_epoch,
         test_delivery_breaks_due_time_ties_by_id,
         test_multi_line_filler_producers_reserve_once,
+        test_party_tavern_talk_keeps_existing_filler_delivery,
     ]
     for test in tests:
         test()

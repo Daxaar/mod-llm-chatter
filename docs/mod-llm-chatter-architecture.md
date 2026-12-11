@@ -1185,6 +1185,14 @@ automation backs off.
 
 ### Party Chat Pacing Gate
 
+Optional Party Tavern Talk (`GroupChatter.IdleAmbientMode = player_simulation`)
+uses the existing idle scheduler and filler reservations in small parties
+outside raid instances and battlegrounds. It offers at most two short lines
+and accepts silence, with the same idle cooldown after a generation attempt.
+It uses the current location and confirmed roster, then rechecks membership
+and the filler gate before delivery. This slice uses no past chat or memories,
+so it can start cleanly with an unfamiliar group.
+
 Party-channel messages use a DB-backed pacing table,
 `llm_party_chat_pacing`, keyed by `group_id`.
 

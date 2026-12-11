@@ -1840,6 +1840,10 @@ LLMChatter.GroupChatter.IdleCheckInterval = 30
 #
 LLMChatter.GroupChatter.IdleChance = 15
 
+# Python bridge only. player_simulation enables Tavern Talk in small-party
+# idle chatter. legacy uses the existing prompts. Independent of Guild mode.
+LLMChatter.GroupChatter.IdleAmbientMode = legacy
+
 #
 #   LLMChatter.GroupChatter.ConversationBias
 #       Chance (0-100) that party idle chatter is a multi-bot

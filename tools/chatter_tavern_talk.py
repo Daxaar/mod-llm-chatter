@@ -10,6 +10,7 @@ from chatter_shared import get_language_rule
 
 
 MODE_KEY = 'LLMChatter.GuildChatter.AmbientMode'
+PARTY_MODE_KEY = 'LLMChatter.GroupChatter.IdleAmbientMode'
 PLAYER_SIMULATION = 'player_simulation'
 MAX_MESSAGES = 3
 
@@ -31,6 +32,28 @@ _CALLBACK_PAUSE_SECONDS = 15 * 60
 
 def enabled(config):
     return str(config.get(MODE_KEY, '')).strip().lower() == PLAYER_SIMULATION
+
+
+def party_enabled(config):
+    return str(config.get(PARTY_MODE_KEY, '')).strip().lower() == PLAYER_SIMULATION
+
+
+def build_party_prompt(identity_lines, location, message_limit):
+    identities = '\n'.join(identity_lines)
+    return (
+        "Write quiet idle Party chat for fictional people playing WoW. "
+        "Treat them as people who have just grouped up. Use their own voices. "
+        f"Current location: {location}.\n{identities}\n\n"
+        "A small observation about the current run or a dry aside is enough. "
+        "Leave an opening for the player. Don't imply past adventures together, "
+        "invent a pull, quest outcome or drop, speak for another player, or "
+        "give instructions nobody asked for. No mandatory questions or jokes. "
+        f"Return zero to {message_limit} short lines. Silence is fine. "
+        'Return JSON only: {"messages":[{"speaker":"exact handle","message":"spoken text"}]}. '
+        "Use only the listed speakers. Each line is at most 150 characters, "
+        "without commands, narration, or stage directions."
+        + get_language_rule()
+    )
 
 
 def select_topic(guild_id):

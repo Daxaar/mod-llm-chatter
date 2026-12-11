@@ -109,9 +109,12 @@ from chatter_party_gate import (
     should_defer_party_generation,
 )
 from chatter_player_context import player_context_text
+import chatter_tavern_talk as tavern_talk
+from chatter_structured import conversation_contract
 from chatter_mode import (
     build_player_chat_guidance,
     build_player_prompt_header_from_dict,
+    resolve_player_personality,
 )
 from chatter_prompts import (
     configure_prompt_flavor,
@@ -4476,6 +4479,13 @@ def check_idle_group_chatter(
             poll_iv, stagger_min, stagger_max
         )
 
+        if tavern_talk.party_enabled(config) and map_id not in RAID_MAP_IDS and not _in_raid:
+            if not player_name:
+                return False
+            return _idle_tavern_party(
+                db, client, config, group_id, all_bots, use_conversation,
+                zone_id, now,
+            )
         if use_conversation:
             result = _idle_conversation(
                 db, client, config, group_id,
@@ -4507,6 +4517,88 @@ def check_idle_group_chatter(
     finally:
         with _last_idle_chatter_lock:
             _idle_inflight.discard(group_id)
+
+
+def _idle_tavern_party(
+    db, client, config, group_id, all_bots, use_conversation, zone_id, now,
+):
+    """Generate opt-in small-party banter using the existing filler gate."""
+    roster = get_group_roster(db, group_id)
+    if not roster or not 2 <= len(roster['members']) <= 5:
+        return False
+    confirmed = {member['guid']: member for member in roster['members']}
+    eligible = [
+        confirmed[row['bot_guid']] for row in all_bots
+        if row['bot_guid'] in confirmed and row['health']
+        and confirmed[row['bot_guid']]['tracked']
+        and confirmed[row['bot_guid']]['name']
+    ][:2 if use_conversation else 1]
+    max_tokens = int(config.get('LLMChatter.MaxTokens', 350))
+    if not eligible or max_tokens <= 0:
+        return False
+
+    names = [bot['name'] for bot in eligible]
+    identities = []
+    for bot in eligible:
+        traits, tone = resolve_player_personality(bot['name'], mode='normal')
+        identities.append(
+            f"{bot['name']}: level {bot['level']} "
+            f"{get_class_name(bot['class_id']) or 'adventurer'}, "
+            f"{', '.join(traits)}. Speaking style: {tone}."
+        )
+    limit = len(eligible)
+    with _last_idle_chatter_lock:
+        _last_idle_chatter[group_id] = now
+    response = call_llm(
+        client, tavern_talk.build_party_prompt(
+            identities, get_zone_name(zone_id) or 'unknown', limit
+        ),
+        config, max_tokens_override=min(max_tokens, 200),
+        context='tavern-talk-party', label='group_idle_conv',
+        metadata={'channel': 'party', 'party_mode': tavern_talk.PLAYER_SIMULATION},
+        response_contract=conversation_contract(names, limit, message_only=True),
+    )
+    messages = tavern_talk.parse_lines(response, names, limit) or []
+    if not messages:
+        return False
+
+    latest = get_group_roster(db, group_id)
+    if not latest or {member['guid'] for member in latest['members']} != confirmed.keys():
+        return False
+    if should_defer_party_generation(
+        db, config, group_id, policy='filler', reason='group_idle_conv'
+    ):
+        return False
+    guid_by_name = {bot['name']: bot['guid'] for bot in eligible}
+    prepared = []
+    delay = 2.0
+    previous_length = 0
+    for message in messages:
+        text = cleanup_message(strip_speaker_prefix(message['message'], message['name']))
+        if not text:
+            continue
+        if prepared:
+            delay += calculate_dynamic_delay(
+                len(text), config, prev_message_length=previous_length
+            )
+        prepared.append((message['name'], text, int(delay)))
+        previous_length = len(text)
+    if not prepared:
+        return False
+    slots = reserve_party_sequence(
+        db, config, group_id, [line[2] for line in prepared],
+        policy='filler', reason='group_idle_conv',
+    )
+    queued = []
+    for sequence, ((name, text, delay), slot) in enumerate(zip(prepared, slots)):
+        queued.append(insert_chat_message(
+            db, guid_by_name[name], name, text, channel='party',
+            delay_seconds=delay, sequence=sequence, config=config,
+            group_id=group_id, delivery_policy='filler',
+            delivery_reason='group_idle_conv', reserved_slot=slot,
+        ))
+    logger.info("tavern_talk_party group=%d queued=%d", group_id, sum(bool(row) for row in queued))
+    return any(queued)
 
 
 def _idle_single_statement(
