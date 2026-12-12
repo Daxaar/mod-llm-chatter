@@ -4484,7 +4484,7 @@ def check_idle_group_chatter(
                 return False
             return _idle_tavern_party(
                 db, client, config, group_id, all_bots, use_conversation,
-                zone_id, now,
+                now,
             )
         if use_conversation:
             result = _idle_conversation(
@@ -4520,7 +4520,7 @@ def check_idle_group_chatter(
 
 
 def _idle_tavern_party(
-    db, client, config, group_id, all_bots, use_conversation, zone_id, now,
+    db, client, config, group_id, all_bots, use_conversation, now,
 ):
     """Generate opt-in small-party banter using the existing filler gate."""
     roster = get_group_roster(db, group_id)
@@ -4551,7 +4551,7 @@ def _idle_tavern_party(
         _last_idle_chatter[group_id] = now
     response = call_llm(
         client, tavern_talk.build_party_prompt(
-            identities, get_zone_name(zone_id) or 'unknown', limit
+            identities, limit
         ),
         config, max_tokens_override=min(max_tokens, 200),
         context='tavern-talk-party', label='group_idle_conv',

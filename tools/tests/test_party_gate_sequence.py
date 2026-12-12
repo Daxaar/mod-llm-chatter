@@ -337,9 +337,13 @@ def test_party_tavern_talk_keeps_existing_filler_delivery():
         patch.object(group, 'insert_chat_message', return_value=42) as insert,
         patch.object(group, '_last_idle_chatter', {}),
     ):
-        assert group._idle_tavern_party(None, None, {}, 10, rows, True, 12, 100)
+        assert group._idle_tavern_party(None, None, {}, 10, rows, True, 100)
         assert group._last_idle_chatter[10] == 100
-        assert 'just grouped up' in call.call_args.args[1]
+        prompt = call.call_args.args[1]
+        assert 'just grouped up' in prompt
+        assert 'a casual question' in prompt
+        assert 'Skip unsolicited descriptions of scenery' in prompt
+        assert 'Current location:' not in prompt
         assert call.call_args.kwargs['response_contract'].speaker_names == ('Pal',)
         assert reserve.call_args.kwargs['policy'] == 'filler'
         assert insert.call_args.kwargs['channel'] == 'party'
@@ -347,7 +351,7 @@ def test_party_tavern_talk_keeps_existing_filler_delivery():
 
         insert.reset_mock()
         call.return_value = '{"messages":[]}'
-        assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 12, 140)
+        assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 140)
         assert group._last_idle_chatter[10] == 140
         insert.assert_not_called()
 
@@ -355,7 +359,7 @@ def test_party_tavern_talk_keeps_existing_filler_delivery():
         with patch.object(group, 'get_group_roster', side_effect=[
             roster, {'members': [roster['members'][0]]},
         ]):
-            assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 12, 180)
+            assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 180)
         insert.assert_not_called()
 
 
