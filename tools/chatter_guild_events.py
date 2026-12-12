@@ -386,6 +386,9 @@ def _join_scenario(db, extra: Dict, profile, mode: str):
         "or a brief nod all fit, depending on the speaker.",
         "Do not pretend to know them already, and do not invent "
         "their past, their reasons for joining, or their plans.",
+        "Do not assign anyone a combat role or invent a dungeon, raid, "
+        "or group plan. Only use roles or plans explicitly established "
+        "by the event; a class or guild rank does not establish a role.",
     ]
     subject = subjects[0]
     situation = (

@@ -275,6 +275,8 @@ def test_join_greeting_then_newcomer_replies():
         welcome_prompt
     )
     assert '"A friendly leveling guild."' in welcome_prompt
+    assert 'Do not assign anyone a combat role' in welcome_prompt
+    assert 'a class or guild rank does not establish a role' in welcome_prompt
     reply_prompt = prompts[1][1]
     assert f"Aliss: {inserted[0]['message']}" in reply_prompt
 
