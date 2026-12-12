@@ -4542,16 +4542,14 @@ def _idle_tavern_party(
     for bot in eligible:
         traits, tone = resolve_player_personality(bot['name'], mode='normal')
         identities.append(
-            f"{bot['name']}: level {bot['level']} "
-            f"{get_class_name(bot['class_id']) or 'adventurer'}, "
-            f"{', '.join(traits)}. Speaking style: {tone}."
+            f"{bot['name']}: {', '.join(traits)}. Speaking style: {tone}."
         )
     limit = len(eligible)
     with _last_idle_chatter_lock:
         _last_idle_chatter[group_id] = now
     response = call_llm(
         client, tavern_talk.build_party_prompt(
-            identities, limit
+            identities, [member["name"] for member in confirmed.values()], limit
         ),
         config, max_tokens_override=min(max_tokens, 200),
         context='tavern-talk-party', label='group_idle_conv',
@@ -4560,6 +4558,9 @@ def _idle_tavern_party(
     )
     messages = tavern_talk.parse_lines(response, names, limit) or []
     if not messages:
+        return False
+    if not tavern_talk.idle_party_lines_fit(messages, len(confirmed)):
+        logger.info("tavern_talk_party group=%d skipped=idle_context", group_id)
         return False
 
     latest = get_group_roster(db, group_id)

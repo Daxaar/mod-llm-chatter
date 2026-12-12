@@ -316,6 +316,7 @@ def test_multi_line_filler_producers_reserve_once():
 
 
 def test_party_tavern_talk_keeps_existing_filler_delivery():
+    import json
     import test_guild_conversations  # Loads offline provider stubs.
     import chatter_group as group
 
@@ -340,8 +341,11 @@ def test_party_tavern_talk_keeps_existing_filler_delivery():
         assert group._idle_tavern_party(None, None, {}, 10, rows, True, 100)
         assert group._last_idle_chatter[10] == 100
         prompt = call.call_args.args[1]
-        assert 'just grouped up' in prompt
-        assert 'a casual question' in prompt
+        assert 'already playing together' in prompt
+        assert 'level 24' not in prompt
+        assert 'Exactly 2 party members: Dax, Pal.' in prompt
+        assert 'exactly one party companion' in prompt
+        assert 'a casual question' in prompt.lower()
         assert 'Skip unsolicited descriptions of scenery' in prompt
         assert 'Current location:' not in prompt
         assert 'current activity is unknown' in prompt
@@ -352,6 +356,18 @@ def test_party_tavern_talk_keeps_existing_filler_delivery():
         assert insert.call_args.kwargs['group_id'] == 10
 
         insert.reset_mock()
+        for rejected in (
+            "Alright, who's got the heals on this run?",
+            "Not bad for a first run.",
+            "Don't stand in fire, mate.",
+            "You guys having a good day?",
+        ):
+            call.return_value = json.dumps({'messages': [{'speaker': 'Pal', 'message': rejected}]})
+            reserve.reset_mock()
+            assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 120)
+            reserve.assert_not_called()
+            insert.assert_not_called()
+
         call.return_value = '{"messages":[]}'
         assert not group._idle_tavern_party(None, None, {}, 10, rows, True, 140)
         assert group._last_idle_chatter[10] == 140

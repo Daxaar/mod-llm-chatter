@@ -2,6 +2,7 @@
 
 import json
 import random
+import re
 import time
 from collections import OrderedDict
 from threading import Lock
@@ -38,13 +39,48 @@ def party_enabled(config):
     return str(config.get(PARTY_MODE_KEY, '')).strip().lower() == PLAYER_SIMULATION
 
 
-def build_party_prompt(identity_lines, message_limit):
+# Idle social chat has no confirmed encounter or combat assignments.
+_IDLE_PARTY_TACTICS = re.compile(
+    r"\b(?:dungeons?|raids?|heroics?|heals|healers?|"
+    r"(?:this|the|our|first) run|"
+    r"(?:our|the|a) tank|melee up front|"
+    r"tank (?:this|for us)|heal (?:this|for us)|"
+    r"(?:next|first|this|the) pull|"
+    r"(?:stand|standing) in (?:the )?fire)\b",
+    re.IGNORECASE,
+)
+
+
+_DUO_PLURAL_ADDRESS = re.compile(
+    r"\b(?:you (?:guys|lot|all|two|both|folks)|all of you|everyone)\b",
+    re.IGNORECASE,
+)
+
+
+def idle_party_lines_fit(messages, party_size):
+    """Check unsolicited idle lines against their purpose and audience."""
+    return all(
+        not _IDLE_PARTY_TACTICS.search(message)
+        and (party_size != 2 or not _DUO_PLURAL_ADDRESS.search(message))
+        for message in (line["message"] for line in messages)
+    )
+
+
+def build_party_prompt(identity_lines, member_names, message_limit):
     identities = '\n'.join(identity_lines)
+    party_size = len(member_names)
+    audience = (
+        "Each speaker has exactly one party companion. Address that one person. "
+        if party_size == 2 else "Address only people in this party. "
+    )
     return (
         "Write quiet idle Party chat for fictional people playing WoW. "
-        "Treat them as people who have just grouped up. Use their own voices. "
-        f"{identities}\n\n"
-        "A brief aside about playing together, a casual question, or some friendly banter is enough. "
+        "They are already playing together. Use their own voices. "
+        "Skip party introductions, readiness checks, and pre-run talk. "
+        f"Exactly {party_size} party members: {', '.join(member_names)}. "
+        f"{audience}\n{identities}\n\n"
+        "A casual question about life away from the game, a small WoW preference, "
+        "or a friendly wisecrack is enough. "
         "Skip unsolicited descriptions of scenery, local creatures, or the atmosphere. "
         "The party's current activity is unknown. Never invent an activity or imply a dungeon, "
         "fight, or pull is planned or underway, or give tactical or role callouts. "
