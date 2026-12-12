@@ -344,6 +344,8 @@ def test_party_tavern_talk_keeps_existing_filler_delivery():
         assert 'a casual question' in prompt
         assert 'Skip unsolicited descriptions of scenery' in prompt
         assert 'Current location:' not in prompt
+        assert 'current activity is unknown' in prompt
+        assert 'imply a dungeon' in prompt
         assert call.call_args.kwargs['response_contract'].speaker_names == ('Pal',)
         assert reserve.call_args.kwargs['policy'] == 'filler'
         assert insert.call_args.kwargs['channel'] == 'party'

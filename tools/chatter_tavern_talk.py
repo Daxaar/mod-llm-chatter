@@ -46,6 +46,8 @@ def build_party_prompt(identity_lines, message_limit):
         f"{identities}\n\n"
         "A brief aside about playing together, a casual question, or some friendly banter is enough. "
         "Skip unsolicited descriptions of scenery, local creatures, or the atmosphere. "
+        "The party's current activity is unknown. Never invent an activity or imply a dungeon, "
+        "fight, or pull is planned or underway, or give tactical or role callouts. "
         "Leave an opening for the player. Don't imply past adventures together, "
         "invent a pull, quest outcome or drop, speak for another player, or "
         "give instructions nobody asked for. No mandatory questions or jokes. "
